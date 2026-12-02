@@ -93,6 +93,22 @@ func TestScaleSetValidate_RejectsEmptyProvider(t *testing.T) {
 	}
 }
 
+func TestScaleSetValidate_RejectsMalformedExtraSpecs(t *testing.T) {
+	spec := validScaleSetSpec()
+	spec.ExtraSpecs = "{invalid"
+	if err := spec.Validate(); err == nil {
+		t.Fatal("expected malformed extraSpecs JSON to fail")
+	}
+}
+
+func TestScaleSetValidate_AcceptsValidExtraSpecs(t *testing.T) {
+	spec := validScaleSetSpec()
+	spec.ExtraSpecs = `{"foo":"bar"}`
+	if err := spec.Validate(); err != nil {
+		t.Fatalf("expected valid extraSpecs JSON to be accepted, got %v", err)
+	}
+}
+
 func TestScaleSet_InitializeConditions(t *testing.T) {
 	s := &ScaleSet{}
 	s.InitializeConditions()

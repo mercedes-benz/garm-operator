@@ -3,6 +3,7 @@
 package v1beta1
 
 import (
+	"encoding/json"
 	"fmt"
 
 	commonParams "github.com/cloudbase/garm-provider-common/params"
@@ -93,6 +94,12 @@ func (s ScaleSetSpec) Validate() error {
 	}
 	if g := s.GitHubScopeRef.APIGroup; g != nil && *g != scaleSetScopeAPIGroup {
 		return fmt.Errorf("githubScopeRef.apiGroup must be %s, got %q", scaleSetScopeAPIGroup, *g)
+	}
+	if s.ExtraSpecs != "" {
+		var extraSpecs json.RawMessage
+		if err := json.Unmarshal([]byte(s.ExtraSpecs), &extraSpecs); err != nil {
+			return fmt.Errorf("extraSpecs must be valid JSON: %w", err)
+		}
 	}
 	return nil
 }
