@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Build the manager binary
-FROM golang:1.27.4 as builder
+FROM golang:1.27.5 as builder
 ARG TARGETOS
 ARG TARGETARCH
 

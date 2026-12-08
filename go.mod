@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 module github.com/mercedes-benz/garm-operator
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/cloudbase/garm v0.2.1
