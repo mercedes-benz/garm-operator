@@ -346,6 +346,8 @@ spec:
             - githubRunnerGroup
             type: object
         type: object
+    selectableFields:
+    - jsonPath: .status.poolId
     served: true
     storage: true
     subresources:
