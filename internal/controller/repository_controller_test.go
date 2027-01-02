@@ -1071,6 +1071,74 @@ func TestRepositoryReconciler_reconcileDelete(t *testing.T) {
 				).Return(nil)
 			},
 		},
+		{
+			name: "delete repository which is already gone in garm",
+			object: &garmoperatorv1beta1.Repository{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "missing-in-garm",
+					Namespace: "default",
+					Finalizers: []string{
+						key.RepositoryFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.RepositoryStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockRepositoryClientMockRecorder) {
+				m.DeleteRepository(
+					repositories.NewDeleteRepoParams().
+						WithRepoID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(repositories.NewDeleteRepoDefault(404))
+				m.ListRepositories(repositories.NewListReposParams()).Return(&repositories.ListReposOK{Payload: params.Repositories{{ID: "another-repository"}}}, nil)
+			},
+		},
+		{
+			name: "delete repository returns 404 but repository still exists in garm - keep finalizer",
+			object: &garmoperatorv1beta1.Repository{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "delete-repository",
+					Namespace: "default",
+					Finalizers: []string{
+						key.RepositoryFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.RepositoryStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockRepositoryClientMockRecorder) {
+				m.DeleteRepository(
+					repositories.NewDeleteRepoParams().
+						WithRepoID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(repositories.NewDeleteRepoDefault(404))
+				m.ListRepositories(repositories.NewListReposParams()).Return(&repositories.ListReposOK{Payload: params.Repositories{{ID: "e1dbf9a6-a9f6-4594-a5ac-12345"}}}, nil)
+			},
+			wantErr: true,
+		},
+		{
+			name: "delete repository returns 404 and listing fails - keep finalizer",
+			object: &garmoperatorv1beta1.Repository{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "delete-repository",
+					Namespace: "default",
+					Finalizers: []string{
+						key.RepositoryFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.RepositoryStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockRepositoryClientMockRecorder) {
+				m.DeleteRepository(
+					repositories.NewDeleteRepoParams().
+						WithRepoID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(repositories.NewDeleteRepoDefault(404))
+				m.ListRepositories(repositories.NewListReposParams()).Return(nil, repositories.NewListReposDefault(500))
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1103,9 +1171,9 @@ func TestRepositoryReconciler_reconcileDelete(t *testing.T) {
 				return
 			}
 
-			// check for mandatory finalizer
-			if controllerutil.ContainsFinalizer(repository, key.RepositoryFinalizerName) {
-				t.Errorf("RepositoryReconciler.Reconcile() finalizer still exist")
+			// the finalizer must only be kept if the deletion failed
+			if got := controllerutil.ContainsFinalizer(repository, key.RepositoryFinalizerName); got != tt.wantErr {
+				t.Errorf("RepositoryReconciler.reconcileDelete() finalizer exists = %v, want %v", got, tt.wantErr)
 				return
 			}
 		})

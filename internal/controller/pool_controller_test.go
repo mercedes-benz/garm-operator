@@ -16,6 +16,7 @@ import (
 	"github.com/cloudbase/garm/params"
 	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -23,6 +24,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	garmoperatorv1beta1 "github.com/mercedes-benz/garm-operator/api/v1beta1"
 	"github.com/mercedes-benz/garm-operator/pkg/client/key"
@@ -1863,6 +1865,85 @@ func TestPoolController_ReconcileDelete(t *testing.T) {
 
 			if !reflect.DeepEqual(pool, tt.expectedObject) {
 				t.Errorf("PoolReconciler.reconcileNormal() \n got =  %#v \n want = %#v", pool, tt.expectedObject)
+			}
+		})
+	}
+}
+
+func TestPoolController_ReconcileDelete_UpdatePoolError(t *testing.T) {
+	const poolID = "fb2bceeb-f74d-435d-9648-626c75cb23ce"
+
+	tests := []struct {
+		name          string
+		updatePoolErr error
+		wantErr       bool
+		wantDeleted   bool
+	}{
+		{
+			name:          "pool is already gone in garm - remove finalizer",
+			updatePoolErr: pools.NewUpdatePoolDefault(404),
+			wantDeleted:   true,
+		},
+		{
+			name:          "garm returns another error - keep finalizer and retry",
+			updatePoolErr: pools.NewUpdatePoolDefault(500),
+			wantErr:       true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockCtrl := gomock.NewController(t)
+
+			testScheme := runtime.NewScheme()
+			if err := garmoperatorv1beta1.AddToScheme(testScheme); err != nil {
+				t.Fatal(err)
+			}
+
+			now := metav1.Now()
+			pool := &garmoperatorv1beta1.Pool{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:              "my-pool",
+					Namespace:         namespaceName,
+					Finalizers:        []string{key.PoolFinalizerName},
+					DeletionTimestamp: &now,
+				},
+				Status: garmoperatorv1beta1.PoolStatus{
+					ID: poolID,
+				},
+			}
+
+			fakeClient := fake.NewClientBuilder().WithScheme(testScheme).WithObjects(pool).WithStatusSubresource(pool).Build()
+			reconciler := &PoolReconciler{
+				Client:   fakeClient,
+				Recorder: events.NewFakeRecorder(3),
+			}
+
+			if err := fakeClient.Get(context.Background(), client.ObjectKeyFromObject(pool), pool); err != nil {
+				t.Fatal(err)
+			}
+
+			mockPoolClient := mock.NewMockPoolClient(mockCtrl)
+			mockPoolClient.EXPECT().UpdatePool(gomock.Any()).Return(nil, tt.updatePoolErr)
+
+			_, err := reconciler.reconcileDelete(context.Background(), mockPoolClient, pool, mock.NewMockInstanceClient(mockCtrl))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("PoolReconciler.reconcileDelete() error = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			got := &garmoperatorv1beta1.Pool{}
+			err = fakeClient.Get(context.Background(), client.ObjectKeyFromObject(pool), got)
+			if tt.wantDeleted {
+				if !apierrors.IsNotFound(err) {
+					t.Fatalf("expected pool to be deleted, got err = %v, finalizers = %v", err, got.Finalizers)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !controllerutil.ContainsFinalizer(got, key.PoolFinalizerName) {
+				t.Error("expected finalizer to be kept")
 			}
 		})
 	}
