@@ -1041,6 +1041,27 @@ func TestEnterpriseReconciler_reconcileDelete(t *testing.T) {
 				).Return(nil)
 			},
 		},
+		{
+			name: "delete enterprise which is already gone in garm",
+			object: &garmoperatorv1beta1.Enterprise{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "missing-in-garm",
+					Namespace: "default",
+					Finalizers: []string{
+						key.EnterpriseFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.EnterpriseStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockEnterpriseClientMockRecorder) {
+				m.DeleteEnterprise(
+					enterprises.NewDeleteEnterpriseParams().
+						WithEnterpriseID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(enterprises.NewDeleteEnterpriseDefault(404))
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

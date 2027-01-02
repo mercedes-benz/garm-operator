@@ -240,7 +240,7 @@ func (r *EnterpriseReconciler) reconcileDelete(ctx context.Context, client garmC
 		enterprises.NewDeleteEnterpriseParams().
 			WithEnterpriseID(enterprise.Status.ID),
 	)
-	if err != nil {
+	if err != nil && !garmClient.IsNotFoundError(err) {
 		log.V(1).Info(fmt.Sprintf("client.DeleteEnterprise error: %s", err))
 		event.Error(r.Recorder, enterprise, "reconcileDelete", err.Error())
 		conditions.MarkFalse(enterprise, conditions.ReadyCondition, conditions.GarmAPIErrorReason, err.Error())

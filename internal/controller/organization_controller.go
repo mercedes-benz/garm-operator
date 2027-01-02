@@ -228,6 +228,21 @@ func (r *OrganizationReconciler) getExistingGarmOrg(ctx context.Context, client 
 	return params.Organization{}, nil
 }
 
+// existsInGarm checks if garm still knows an organization with the ID from the status
+func (r *OrganizationReconciler) existsInGarm(client garmClient.OrganizationClient, organization *garmoperatorv1beta1.Organization) (bool, error) {
+	result, err := client.ListOrganizations(organizations.NewListOrgsParams())
+	if err != nil {
+		return false, err
+	}
+
+	for _, garmOrganization := range result.Payload {
+		if garmOrganization.ID == organization.Status.ID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *OrganizationReconciler) reconcileDelete(ctx context.Context, client garmClient.OrganizationClient, organization *garmoperatorv1beta1.Organization) (ctrl.Result, error) {
 	log := log.FromContext(ctx)
 	log.WithValues("organization", organization.Name)
@@ -240,6 +255,16 @@ func (r *OrganizationReconciler) reconcileDelete(ctx context.Context, client gar
 		organizations.NewDeleteOrgParams().
 			WithOrgID(organization.Status.ID),
 	)
+	// garm also returns a 404 if the organization exists but its pool manager isn't loaded,
+	// so the organization only counts as deleted if garm doesn't list it anymore
+	if garmClient.IsNotFoundError(err) {
+		exists, listErr := r.existsInGarm(client, organization)
+		if listErr != nil {
+			err = listErr
+		} else if !exists {
+			err = nil
+		}
+	}
 	if err != nil {
 		log.V(1).Info(fmt.Sprintf("client.DeleteOrganization error: %s", err))
 		event.Error(r.Recorder, organization, "reconcileDelete", err.Error())

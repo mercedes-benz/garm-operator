@@ -250,7 +250,7 @@ func (r *PoolReconciler) reconcileUpdate(ctx context.Context, garmClient garmCli
 	return ctrl.Result{}, nil
 }
 
-func (r *PoolReconciler) reconcileDelete(ctx context.Context, garmClient garmClient.PoolClient, pool *garmoperatorv1beta1.Pool, instanceClient garmClient.InstanceClient) (ctrl.Result, error) {
+func (r *PoolReconciler) reconcileDelete(ctx context.Context, poolClient garmClient.PoolClient, pool *garmoperatorv1beta1.Pool, instanceClient garmClient.InstanceClient) (ctrl.Result, error) {
 	// pool does not exist in garm database yet as ID in Status is empty, so we can safely delete it
 	log := log.FromContext(ctx)
 	log.Info("Deleting Pool", "pool", pool.Name)
@@ -281,7 +281,13 @@ func (r *PoolReconciler) reconcileDelete(ctx context.Context, garmClient garmCli
 		return ctrl.Result{}, err
 	}
 
-	if err := poolUtil.UpdatePool(ctx, garmClient, pool, nil); err != nil {
+	if err := poolUtil.UpdatePool(ctx, poolClient, pool, nil); err != nil {
+		// the pool is already gone in garm, so there is nothing left to clean up
+		if garmClient.IsNotFoundError(err) {
+			log.Info("Pool not found in garm, removing finalizer", "pool", pool.Name, "id", pool.Status.ID)
+			controllerutil.RemoveFinalizer(pool, key.PoolFinalizerName)
+			return ctrl.Result{}, r.Update(ctx, pool)
+		}
 		conditions.MarkFalse(pool, conditions.ReadyCondition, conditions.ReconcileErrorReason, err.Error())
 		r.errorLog(ctx, pool, err)
 		return ctrl.Result{}, err
@@ -313,7 +319,7 @@ func (r *PoolReconciler) reconcileDelete(ctx context.Context, garmClient garmCli
 	}
 
 	// delete pool in garm
-	if err = garmClient.DeletePool(pools.NewDeletePoolParams().WithPoolID(pool.Status.ID)); err != nil {
+	if err = poolClient.DeletePool(pools.NewDeletePoolParams().WithPoolID(pool.Status.ID)); err != nil {
 		conditions.MarkFalse(pool, conditions.ReadyCondition, conditions.DeletionFailedReason, err.Error())
 		r.errorLog(ctx, pool, err)
 		return ctrl.Result{}, err

@@ -229,6 +229,21 @@ func (r *RepositoryReconciler) getExistingGarmRepo(ctx context.Context, client g
 	return params.Repository{}, nil
 }
 
+// existsInGarm checks if garm still knows a repository with the ID from the status
+func (r *RepositoryReconciler) existsInGarm(client garmClient.RepositoryClient, repository *garmoperatorv1beta1.Repository) (bool, error) {
+	result, err := client.ListRepositories(repositories.NewListReposParams())
+	if err != nil {
+		return false, err
+	}
+
+	for _, garmRepository := range result.Payload {
+		if garmRepository.ID == repository.Status.ID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *RepositoryReconciler) reconcileDelete(ctx context.Context, client garmClient.RepositoryClient, repository *garmoperatorv1beta1.Repository) (ctrl.Result, error) {
 	log := log.FromContext(ctx)
 	log.WithValues("repository", repository.Name)
@@ -241,6 +256,16 @@ func (r *RepositoryReconciler) reconcileDelete(ctx context.Context, client garmC
 		repositories.NewDeleteRepoParams().
 			WithRepoID(repository.Status.ID),
 	)
+	// garm also returns a 404 if the repository exists but its pool manager isn't loaded,
+	// so the repository only counts as deleted if garm doesn't list it anymore
+	if garmClient.IsNotFoundError(err) {
+		exists, listErr := r.existsInGarm(client, repository)
+		if listErr != nil {
+			err = listErr
+		} else if !exists {
+			err = nil
+		}
+	}
 	if err != nil {
 		log.V(1).Info(fmt.Sprintf("client.DeleteRepository error: %s", err))
 		event.Error(r.Recorder, repository, "reconcileDelete", err.Error())

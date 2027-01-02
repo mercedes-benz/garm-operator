@@ -1038,6 +1038,74 @@ func TestOrganizationReconciler_reconcileDelete(t *testing.T) {
 				).Return(nil)
 			},
 		},
+		{
+			name: "delete organization which is already gone in garm",
+			object: &garmoperatorv1beta1.Organization{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "missing-in-garm",
+					Namespace: "default",
+					Finalizers: []string{
+						key.OrganizationFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.OrganizationStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockOrganizationClientMockRecorder) {
+				m.DeleteOrganization(
+					organizations.NewDeleteOrgParams().
+						WithOrgID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(organizations.NewDeleteOrgDefault(404))
+				m.ListOrganizations(organizations.NewListOrgsParams()).Return(&organizations.ListOrgsOK{Payload: params.Organizations{{ID: "another-organization"}}}, nil)
+			},
+		},
+		{
+			name: "delete organization returns 404 but organization still exists in garm - keep finalizer",
+			object: &garmoperatorv1beta1.Organization{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "delete-organization",
+					Namespace: "default",
+					Finalizers: []string{
+						key.OrganizationFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.OrganizationStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockOrganizationClientMockRecorder) {
+				m.DeleteOrganization(
+					organizations.NewDeleteOrgParams().
+						WithOrgID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(organizations.NewDeleteOrgDefault(404))
+				m.ListOrganizations(organizations.NewListOrgsParams()).Return(&organizations.ListOrgsOK{Payload: params.Organizations{{ID: "e1dbf9a6-a9f6-4594-a5ac-12345"}}}, nil)
+			},
+			wantErr: true,
+		},
+		{
+			name: "delete organization returns 404 and listing fails - keep finalizer",
+			object: &garmoperatorv1beta1.Organization{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "delete-organization",
+					Namespace: "default",
+					Finalizers: []string{
+						key.OrganizationFinalizerName,
+					},
+				},
+				Status: garmoperatorv1beta1.OrganizationStatus{
+					ID: "e1dbf9a6-a9f6-4594-a5ac-12345",
+				},
+			},
+			expectGarmRequest: func(m *mock.MockOrganizationClientMockRecorder) {
+				m.DeleteOrganization(
+					organizations.NewDeleteOrgParams().
+						WithOrgID("e1dbf9a6-a9f6-4594-a5ac-12345"),
+				).Return(organizations.NewDeleteOrgDefault(404))
+				m.ListOrganizations(organizations.NewListOrgsParams()).Return(nil, organizations.NewListOrgsDefault(500))
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1070,9 +1138,9 @@ func TestOrganizationReconciler_reconcileDelete(t *testing.T) {
 				return
 			}
 
-			// check for mandatory finalizer
-			if controllerutil.ContainsFinalizer(organization, key.OrganizationFinalizerName) {
-				t.Errorf("OrganizationReconciler.Reconcile() finalizer still exist")
+			// the finalizer must only be kept if the deletion failed
+			if got := controllerutil.ContainsFinalizer(organization, key.OrganizationFinalizerName); got != tt.wantErr {
+				t.Errorf("OrganizationReconciler.reconcileDelete() finalizer exists = %v, want %v", got, tt.wantErr)
 				return
 			}
 		})
