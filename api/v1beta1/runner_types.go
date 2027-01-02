@@ -84,6 +84,7 @@ type RunnerStatus struct {
 //+kubebuilder:printcolumn:name="Provider ID",type="string",JSONPath=".status.providerId",description="Provider ID",priority=1
 //+kubebuilder:printcolumn:name="Agent ID",type="string",JSONPath=".status.agentId",description="Agent ID",priority=1
 //+kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
+//+kubebuilder:selectablefield:JSONPath=".status.poolId"
 
 // Runner is the Schema for the runners API
 type Runner struct {
